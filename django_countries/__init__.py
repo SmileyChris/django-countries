@@ -134,6 +134,20 @@ def countries_context(**options):
             del _countries_context.options
 
 
+def _hashable(value: Any) -> Any:
+    """
+    Recursively convert context option values into something usable as a
+    cache key (e.g. ``first_by_language`` is a dict of lists).
+    """
+    if isinstance(value, dict):
+        return tuple(sorted((k, _hashable(v)) for k, v in value.items()))
+    if isinstance(value, (set, frozenset)):
+        return frozenset(_hashable(v) for v in value)
+    if isinstance(value, (list, tuple)):
+        return tuple(_hashable(v) for v in value)
+    return value
+
+
 class EmptyFallbackTranslator(NullTranslations):
     def gettext(self, message: str) -> str:
         if not getattr(_translation_state, "fallback", True):
@@ -189,6 +203,16 @@ class Countries(CountriesBase):
 
     _countries: Dict[str, "CountryName"]
     _alt_codes: Dict[str, AltCodes]
+
+    def _get_first(self) -> List[str]:
+        """
+        Get the ``first`` option, sorting it if it's a set so that the order is
+        stable.
+        """
+        first = self.get_option("first") or []
+        if isinstance(first, (set, frozenset)):
+            return sorted(first, key=force_str)
+        return first
 
     def _resolve_first_countries(self) -> List[str]:
         """
@@ -274,7 +298,7 @@ class Countries(CountriesBase):
                     country_code = parts[1].upper()
                     if country_code:
                         # Combine auto-detected with COUNTRIES_FIRST
-                        fallback_first: List[str] = self.get_option("first") or []
+                        fallback_first = self._get_first()
                         # Prepend auto-detected country, removing duplicates
                         result = [country_code]
                         for code in fallback_first:
@@ -283,7 +307,7 @@ class Countries(CountriesBase):
                         return result
 
         # Fall back to static COUNTRIES_FIRST
-        return self.get_option("first") or []
+        return self._get_first()
 
     def get_option(self, option: str):
         """
@@ -420,8 +444,7 @@ class Countries(CountriesBase):
                     country_shadowed.extend(names)
 
         self.countries_first = []
-        first: List[str] = self.get_option("first") or []
-        for code in first:
+        for code in self._get_first():
             # Just uppercase the code - don't use alpha2() to avoid recursion
             code_upper = force_str(code).upper()
             if code_upper in result_countries:
@@ -589,20 +612,7 @@ class Countries(CountriesBase):
         # Include all context options in cache key to ensure correct caching
         # when context overrides settings
         context_options = getattr(_countries_context, "options", None)
-        if context_options:
-            # Convert unhashable types to hashable for cache key
-            hashable_options = {}
-            for key, value in context_options.items():
-                if isinstance(value, list):
-                    hashable_options[key] = tuple(value)
-                elif isinstance(value, dict):
-                    # Convert dict to tuple of sorted items
-                    hashable_options[key] = tuple(sorted(value.items()))
-                else:
-                    hashable_options[key] = value
-            context_key = tuple(sorted(hashable_options.items()))
-        else:
-            context_key = ()
+        context_key = _hashable(context_options) if context_options else ()
 
         cache_key = (language, resolved_first, context_key)
 
@@ -628,7 +638,7 @@ class Countries(CountriesBase):
         first_codes = []
         for code in resolved_first:
             code = self.alpha2(code)
-            if code in self._countries:
+            if code in countries:
                 first_codes.append(code)
 
         # Yield countries that should be displayed first.
@@ -897,14 +907,15 @@ class Countries(CountriesBase):
         len() used by several third party applications to calculate the length
         of choices. This will solve a bug related to generating fixtures.
         """
-        count = len(self.countries)
+        countries = self.countries
+        count = len(countries)
         # Add first countries, and the break if necessary.
         resolved_first = self._resolve_first_countries()
         # Normalize country codes
         first_codes = []
         for code in resolved_first:
             code = self.alpha2(code)
-            if code in self._countries:
+            if code in countries:
                 first_codes.append(code)
         count += len(first_codes)
         if first_codes and self.get_option("first_break"):
