@@ -11,6 +11,7 @@ from django.db import models
 from django.forms import Select
 from django.forms.models import modelform_factory
 from django.test import TestCase, override_settings
+from django.test.utils import isolate_apps
 from django.utils import translation
 from django.utils.encoding import force_str
 
@@ -608,6 +609,17 @@ class TestCountryMultiple(TestCase):
         self.assertIn(fields.Country("NZ"), obj.countries)
         self.assertIn(fields.Country("AU"), obj.countries)
         self.assertNotIn(fields.Country("US"), obj.countries)
+
+    @isolate_apps("django_countries.tests")
+    def test_contains_country_object_str_attr(self):
+        """Test __contains__ when str() of the countries isn't their code."""
+
+        class MultiStrAttr(models.Model):
+            countries = CountryField(multiple=True, countries_str_attr="name")
+
+        obj = MultiStrAttr(countries=["NZ", "AU"])
+        self.assertIn(fields.Country("NZ", str_attr="name"), obj.countries)
+        self.assertNotIn(fields.Country("US", str_attr="name"), obj.countries)
 
     def test_all_countries(self):
         all_codes = sorted(c[0] for c in countries)
