@@ -117,6 +117,22 @@ class TestDRF(TestCase):
             serializer.errors["country"], ['"No Such Zealand" is not a valid choice.']
         )
 
+    def test_deserialize_falsy_invalid(self):
+        from rest_framework.fields import ValidationError
+
+        from django_countries.serializer_fields import CountryField
+
+        field = CountryField()
+        for value in (0, False, [], {}, {"code": ""}, {"name": "New Zealand"}):
+            with self.subTest(value=value), self.assertRaises(ValidationError):
+                field.run_validation(value)
+
+    def test_deserialize_blank_dict_allowed(self):
+        from django_countries.serializer_fields import CountryField
+
+        field = CountryField(allow_blank=True)
+        self.assertEqual(field.run_validation({"code": ""}), "")
+
     def test_multi_serialize(self):
         mc = MultiCountry(countries="NZ,AU")
         serializer = MultiCountrySerializer(mc)

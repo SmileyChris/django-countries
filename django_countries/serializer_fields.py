@@ -85,13 +85,14 @@ class CountryField(serializers.ChoiceField):
         return result
 
     def to_internal_value(self, data: Any):
-        if not self.allow_blank and data == "":
-            self.fail("invalid_choice", input=data)
-
         if isinstance(data, dict):
             data = data.get("code")
+        if data == "":
+            if not self.allow_blank:
+                self.fail("invalid_choice", input=data)
+            return ""
         country = self.countries.alpha2(data)
-        if data and not country:
+        if not country:
             # Use current language for localized country name deserialization
             current_language = get_language() or "en"
             country = self.countries.by_name(force_str(data), language=current_language)
