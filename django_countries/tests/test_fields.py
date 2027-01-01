@@ -11,6 +11,7 @@ from django.db import models
 from django.forms import Select
 from django.forms.models import modelform_factory
 from django.test import TestCase, override_settings
+from django.test.utils import isolate_apps
 from django.utils import translation
 from django.utils.encoding import force_str
 
@@ -609,6 +610,17 @@ class TestCountryMultiple(TestCase):
         self.assertIn(fields.Country("AU"), obj.countries)
         self.assertNotIn(fields.Country("US"), obj.countries)
 
+    @isolate_apps("django_countries.tests")
+    def test_contains_country_object_str_attr(self):
+        """Test __contains__ when str() of the countries isn't their code."""
+
+        class MultiStrAttr(models.Model):
+            countries = CountryField(multiple=True, countries_str_attr="name")
+
+        obj = MultiStrAttr(countries=["NZ", "AU"])
+        self.assertIn(fields.Country("NZ", str_attr="name"), obj.countries)
+        self.assertNotIn(fields.Country("US", str_attr="name"), obj.countries)
+
     def test_all_countries(self):
         all_codes = sorted(c[0] for c in countries)
         MultiCountry.objects.create(countries=all_codes)
@@ -719,6 +731,26 @@ class TestCountryObject(TestCase):
     def test_hash(self):
         country = fields.Country(code="XX", flag_url="")
         self.assertEqual(hash(country), hash("XX"))
+
+    def test_hash_str_attr(self):
+        country = fields.Country(code="NZ", str_attr="name")
+        self.assertEqual(hash(country), hash("NZ"))
+        self.assertIn(country, {"NZ"})
+
+    def test_eq_str_attr(self):
+        country = fields.Country(code="NZ", str_attr="name")
+        self.assertEqual(country, fields.Country(code="NZ", str_attr="name"))
+        self.assertEqual(country, fields.Country(code="NZ"))
+        self.assertNotEqual(country, fields.Country(code="AU", str_attr="name"))
+
+    def test_admin_display_str_attr(self):
+        from django.contrib.admin.utils import display_for_field
+
+        person = Person(name="Chris Beaven", str_attr_country="NZ")
+        field = Person._meta.get_field("str_attr_country")
+        self.assertEqual(
+            display_for_field(person.str_attr_country, field, "-"), "New Zealand"
+        )
 
     def test_repr(self):
         country1 = fields.Country(code="XX")
