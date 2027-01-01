@@ -120,9 +120,11 @@ def countries_context(**options):
     """
     # Store previous context
     previous_context = getattr(_countries_context, "options", None)
+    previous_countries = getattr(_countries_context, "countries", None)
 
-    # Set new context
+    # Set new context, with an empty cache of countries built for it
     _countries_context.options = options
+    _countries_context.countries = {}
 
     try:
         yield
@@ -130,8 +132,12 @@ def countries_context(**options):
         # Restore previous context
         if previous_context is not None:
             _countries_context.options = previous_context
-        elif hasattr(_countries_context, "options"):
-            del _countries_context.options
+            _countries_context.countries = previous_countries
+        else:
+            if hasattr(_countries_context, "options"):
+                del _countries_context.options
+            if hasattr(_countries_context, "countries"):
+                del _countries_context.countries
 
 
 class EmptyFallbackTranslator(NullTranslations):
@@ -305,6 +311,19 @@ class Countries(CountriesBase):
         # Fall back to Django settings
         return getattr(settings, f"COUNTRIES_{option.upper()}")
 
+    def _get_cache(self) -> Dict[str, Any]:
+        """
+        Return the dictionary used to cache the countries, and the lookups
+        built from them.
+
+        This is the instance's own attributes, unless the context overrides
+        'only'. Then it's a dictionary that only lasts as long as that context.
+        """
+        context_options = getattr(_countries_context, "options", None)
+        if context_options and "only" in context_options:
+            return _countries_context.countries.setdefault(self, {})
+        return self.__dict__
+
     @property
     def countries(self) -> Dict[str, "CountryName"]:
         """
@@ -312,19 +331,13 @@ class Countries(CountriesBase):
         options.
 
         The result is cached so future lookups are less work intensive.
-        When context overrides 'only', we skip the cache to ensure correct results.
+        When context overrides 'only', the result is only cached for the
+        duration of that context.
         """
-        # Check if context overrides 'only' - if so, build fresh without caching
-        context_options = getattr(_countries_context, "options", None)
-        context_has_only = context_options and "only" in context_options
-
-        if context_has_only:
-            # Build countries dict without caching when context overrides 'only'
-            return self._build_countries_dict()
-
-        if not hasattr(self, "_countries"):
-            self._countries = self._build_countries_dict()
-        return self._countries
+        cache = self._get_cache()
+        if "_countries" not in cache:
+            cache["_countries"] = self._build_countries_dict()
+        return cache["_countries"]
 
     def _build_countries_dict(self) -> Dict[str, "CountryName"]:
         """
@@ -410,14 +423,16 @@ class Countries(CountriesBase):
                     code: name for code, name in _countries.items() if name is not None
                 }
 
+            # Built from scratch so repeated builds don't keep appending names.
+            shadowed: Dict[str, List[StrPromise]] = {}
             if self.get_option("common_names"):
                 for code in self.COMMON_NAMES:
                     if code in result_countries and code not in override:
-                        self._shadowed_names[code] = [countries_dict[code]]
+                        shadowed[code] = [countries_dict[code]]
             for code, names in self.OLD_NAMES.items():
                 if code in result_countries and code not in override:
-                    country_shadowed = self._shadowed_names.setdefault(code, [])
-                    country_shadowed.extend(names)
+                    shadowed[code] = shadowed.get(code, []) + names
+            self._shadowed_names.update(shadowed)
 
         self.countries_first = []
         first: List[str] = self.get_option("first") or []
@@ -448,53 +463,60 @@ class Countries(CountriesBase):
             del self._shadowed_names
         if hasattr(self, "_iter_cache"):
             del self._iter_cache
+        (getattr(_countries_context, "countries", None) or {}).pop(self, None)
 
     @property
     def alt_codes(self) -> Dict[str, AltCodes]:
-        if not hasattr(self, "_alt_codes"):
+        cache = self._get_cache()
+        if "_alt_codes" not in cache:
             # Again, local import so data is not loaded unless it's needed.
             from django_countries.data import ALT_CODES
 
-            self._alt_codes = ALT_CODES  # type: ignore
+            codes: Dict[str, AltCodes] = ALT_CODES  # type: ignore
             altered = False
             for code, country in self.countries.items():
                 if isinstance(country, dict) and (
                     "alpha3" in country or "numeric" in country
                 ):
                     if not altered:
-                        self._alt_codes = self._alt_codes.copy()
+                        codes = codes.copy()
                         altered = True
-                    alpha3, numeric = self._alt_codes.get(code, ("", None))
+                    alpha3, numeric = codes.get(code, ("", None))
                     if "alpha3" in country:
                         alpha3 = country["alpha3"]
                     if "numeric" in country:
                         numeric = country["numeric"]
-                    self._alt_codes[code] = AltCodes(alpha3, numeric)
-        return self._alt_codes
+                    codes[code] = AltCodes(alpha3, numeric)
+            cache["_alt_codes"] = codes
+        return cache["_alt_codes"]
 
     @property
     def ioc_codes(self) -> Dict[str, str]:
-        if not hasattr(self, "_ioc_codes"):
+        cache = self._get_cache()
+        if "_ioc_codes" not in cache:
             from django_countries.ioc_data import ISO_TO_IOC
 
-            self._ioc_codes = ISO_TO_IOC
+            codes = ISO_TO_IOC
             altered = False
             for code, country in self.countries.items():
                 if isinstance(country, dict) and "ioc_code" in country:
                     if not altered:
-                        self._ioc_codes = self._ioc_codes.copy()
+                        codes = codes.copy()
                         altered = True
-                    self._ioc_codes[code] = country["ioc_code"]
-        return self._ioc_codes
+                    codes[code] = country["ioc_code"]
+            cache["_ioc_codes"] = codes
+        return cache["_ioc_codes"]
 
     @property
     def flag_urls(self) -> Dict[str, str]:
-        if not hasattr(self, "_flag_urls"):
-            self._flag_urls: Dict[str, str] = {}
+        cache = self._get_cache()
+        if "_flag_urls" not in cache:
+            urls: Dict[str, str] = {}
             for code, country in self.countries.items():
                 if isinstance(country, dict) and "flag_url" in country:
-                    self._flag_urls[code] = country["flag_url"]
-        return self._flag_urls
+                    urls[code] = country["flag_url"]
+            cache["_flag_urls"] = urls
+        return cache["_flag_urls"]
 
     @property
     def shadowed_names(self):
