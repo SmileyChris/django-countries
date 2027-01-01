@@ -204,6 +204,16 @@ class Countries(CountriesBase):
     _countries: Dict[str, "CountryName"]
     _alt_codes: Dict[str, AltCodes]
 
+    def _get_first(self) -> List[str]:
+        """
+        Get the ``first`` option, sorting it if it's a set so that the order is
+        stable.
+        """
+        first = self.get_option("first") or []
+        if isinstance(first, (set, frozenset)):
+            return sorted(first, key=force_str)
+        return first
+
     def _resolve_first_countries(self) -> List[str]:
         """
         Resolve which countries should be shown first.
@@ -288,7 +298,7 @@ class Countries(CountriesBase):
                     country_code = parts[1].upper()
                     if country_code:
                         # Combine auto-detected with COUNTRIES_FIRST
-                        fallback_first: List[str] = self.get_option("first") or []
+                        fallback_first = self._get_first()
                         # Prepend auto-detected country, removing duplicates
                         result = [country_code]
                         for code in fallback_first:
@@ -297,7 +307,7 @@ class Countries(CountriesBase):
                         return result
 
         # Fall back to static COUNTRIES_FIRST
-        return self.get_option("first") or []
+        return self._get_first()
 
     def get_option(self, option: str):
         """
@@ -434,8 +444,7 @@ class Countries(CountriesBase):
                     country_shadowed.extend(names)
 
         self.countries_first = []
-        first: List[str] = self.get_option("first") or []
-        for code in first:
+        for code in self._get_first():
             # Just uppercase the code - don't use alpha2() to avoid recursion
             code_upper = force_str(code).upper()
             if code_upper in result_countries:

@@ -328,6 +328,20 @@ class TestCountriesContext(BaseTest):
             codes = [c.code for c in countries]
         self.assertEqual(codes[0], "CA")
 
+    def test_context_first_set_is_sorted(self):
+        codes = ["US", "NZ", "FR", "DE", "CA", "AU"]
+        with countries_context(first=set(codes)):
+            self.assertEqual([c.code for c in countries][:6], sorted(codes))
+        # The resolved first countries in the cache key are sorted too.
+        self.assertEqual(
+            [resolved_first for _, resolved_first, _ in countries._iter_cache],
+            [tuple(sorted(codes))],
+        )
+
+        # Lists keep their order.
+        with countries_context(first=codes):
+            self.assertEqual([c.code for c in countries][:6], codes)
+
     def test_context_with_only_before_countries_loaded(self):
         fresh = Countries()
         with countries_context(only=["US", "CA"], first=["CA"]):
