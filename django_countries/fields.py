@@ -461,11 +461,12 @@ class CountryField(CharField):
 
         For single fields, the countries are already a flat list, so this skips
         Django's generic choice normalization (slow when run for every row of
-        an admin changelist).
+        an admin changelist). The ``COUNTRIES_FIRST_BREAK`` separator is left out,
+        otherwise it would be displayed as the name of a blank country.
         """
         if self.multiple:
             return None
-        return list(self.countries)
+        return [choice for choice in self.countries if choice[0]]
 
     def country_to_text(self, value):
         if hasattr(value, "code"):
@@ -558,7 +559,9 @@ class CountryField(CharField):
                     blank_choice = BLANK_CHOICE_DASH
                 else:
                     blank_choice = [("", self.blank_label)]
-            if self.multiple:
+            # Django looks for an existing blank choice in flatchoices, which
+            # leaves out the COUNTRIES_FIRST_BREAK separator.
+            if self.multiple or any(not choice[0] for choice in self.countries):
                 include_blank = False
             return super().get_choices(
                 *args, include_blank=include_blank, blank_choice=blank_choice, **kwargs

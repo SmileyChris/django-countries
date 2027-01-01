@@ -3,6 +3,7 @@
 from django.contrib.admin.utils import display_for_field
 from django.test import TestCase
 
+from django_countries import countries
 from django_countries.tests import models
 
 
@@ -148,3 +149,21 @@ class TestMultipleCountryAdminDisplay(TestCase):
         # display_for_field should work normally for single fields
         result = display_for_field(person.country, field, "-")
         self.assertEqual(result, "United States of America")
+
+
+class TestBlankCountryAdminDisplay(TestCase):
+    def setUp(self):
+        del countries.countries
+
+    def tearDown(self):
+        del countries.countries
+
+    def test_first_break_not_displayed(self):
+        """Test that a blank country doesn't display as the first break."""
+        person = models.Person(name="Test", country="NZ", other_country="")
+        field = models.Person._meta.get_field("other_country")
+
+        with self.settings(COUNTRIES_FIRST=["NZ"], COUNTRIES_FIRST_BREAK="------"):
+            self.assertIn(("", "------"), list(field.countries))
+            self.assertNotIn("", dict(field.flatchoices))
+            self.assertEqual(display_for_field(person.other_country, field, "-"), "-")
