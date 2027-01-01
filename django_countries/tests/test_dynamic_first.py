@@ -212,6 +212,37 @@ class TestCountriesContext(BaseTest):
         self.assertEqual(fresh.alpha2("CA"), "CA")
         self.assertEqual(len(fresh.shadowed_names["TR"]), 1)
 
+    def test_context_with_only_custom_codes(self):
+        """Test that codes of custom entries only apply inside the context."""
+        custom = {
+            "name": "Middle Earth",
+            "alpha3": "MEA",
+            "numeric": 999,
+            "ioc_code": "MDE",
+            "flag_url": "me.gif",
+        }
+
+        def codes(obj):
+            return (
+                obj.alpha3("NZ"),
+                obj.numeric("NZ"),
+                obj.ioc_code("NZ"),
+                obj.flag_url("NZ"),
+            )
+
+        normal_codes = ("NZL", 554, "NZL", "")
+        custom_codes = ("MEA", 999, "MDE", "me.gif")
+        for cached_before in (False, True):
+            with self.subTest(cached_before=cached_before):
+                fresh = Countries()
+                if cached_before:
+                    self.assertEqual(codes(fresh), normal_codes)
+                with countries_context(only=[("NZ", custom)]):
+                    self.assertEqual(codes(fresh), custom_codes)
+                    self.assertEqual(fresh.alpha2("MEA"), "NZ")
+                self.assertEqual(codes(fresh), normal_codes)
+                self.assertEqual(fresh.alpha2("MEA"), "")
+
     def test_context_override(self):
         """Test that context manager overrides settings."""
         with self.settings(COUNTRIES_FIRST=["US", "CA"]):
