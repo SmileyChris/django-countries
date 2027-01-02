@@ -517,6 +517,27 @@ def test_longer_country_code_multiple_deconstruction():
     )
 
 
+def test_deconstruct_flag_url_and_str_attr():
+    field = CountryField(
+        countries_flag_url="//flags.example.com/{code}.gif",
+        countries_str_attr="name",
+    )
+    _, _, _, kwargs = field.deconstruct()
+    assert kwargs["countries_flag_url"] == "//flags.example.com/{code}.gif"
+    assert kwargs["countries_str_attr"] == "name"
+    # The deconstructed field must reconstruct with the same options,
+    # otherwise migrations silently drop them.
+    reconstructed = CountryField(**kwargs)
+    assert reconstructed.countries_flag_url == field.countries_flag_url
+    assert reconstructed.countries_str_attr == field.countries_str_attr
+
+
+def test_deconstruct_default_flag_url_and_str_attr_omitted():
+    _, _, _, kwargs = CountryField().deconstruct()
+    assert "countries_flag_url" not in kwargs
+    assert "countries_str_attr" not in kwargs
+
+
 class TestCountryMultiple(TestCase):
     def test_empty(self):
         obj = MultiCountry()
