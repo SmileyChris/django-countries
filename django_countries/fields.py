@@ -516,6 +516,10 @@ class CountryField(CharField):
             kwargs["multiple_unique"] = False
         if not self.multiple_sort:
             kwargs["multiple_sort"] = False
+        if self.countries_flag_url is not None:
+            kwargs["countries_flag_url"] = self.countries_flag_url
+        if self.countries_str_attr != "code":
+            kwargs["countries_str_attr"] = self.countries_str_attr
         if self.countries is not countries:
             # Include the countries class if it's not the default countries
             # instance.
